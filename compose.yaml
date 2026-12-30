@@ -1,0 +1,114 @@
+# License service + Postgres. Nothing here is published on the host: a reverse
+# proxy on a shared Docker network (Dokploy's Traefik) reaches the app on 3000.
+# Locally, compose.override.yaml is picked up too and adds a localhost port.
+name: license-service
+
+services:
+  # Not just "db": on a proxy network shared with other projects, that name can
+  # lead the app to another project's database.
+  license-db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: licenses
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: licenses
+    volumes:
+      # 18+ keeps its data in a versioned subfolder, so mount the parent (not .../data)
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # -h: the temporary server used during first-time init only listens on the socket
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U licenses -d licenses"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    networks:
+      - private
+
+  # Applies schema.sql on every `up`, then exits. The file only uses
+  # "if not exists", so running it again is harmless.
+  migrate:
+    image: postgres:18-alpine
+    restart: "no"
+    depends_on:
+      license-db:
+        condition: service_healthy
+    environment:
+      PGHOST: license-db
+      PGUSER: licenses
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATABASE: licenses
+      PGOPTIONS: "-c client_min_messages=warning"
+    volumes:
+      - ./schema.sql:/schema.sql:ro
+    command: ["psql", "-q", "-v", "ON_ERROR_STOP=1", "-f", "/schema.sql"]
+    networks:
+      - private
+
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    depends_on:
+      license-db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      # These win over .env. The app has no use for the backup credentials.
+      R2_ACCESS_KEY_ID: ""
+      R2_SECRET_ACCESS_KEY: ""
+      DATABASE_URL: postgres://licenses:${POSTGRES_PASSWORD}@license-db:5432/licenses
+      PORT: "3000"
+    expose:
+      - "3000"
+    networks:
+      - private
+      - default # the way out to Stripe and Resend
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/healthz'); process.exit(r.ok ? 0 : 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Database backups to Cloudflare R2 (see backup/backup.sh). "Unhealthy" means
+  # there is no recent backup; the app keeps running either way.
+  backup:
+    build: ./backup
+    restart: unless-stopped
+    init: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: license-db
+      PGUSER: licenses
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: licenses
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-6}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+    networks:
+      - private
+      - default # the way out to R2
+    healthcheck:
+      test: ["CMD", "backup", "healthy"]
+      interval: 1m
+      timeout: 5s
+      retries: 1
+      start_period: 2m
+      start_interval: 5s
+
+networks:
+  # Database traffic only: no way in from outside, no way out to the internet.
+  private:
+    internal: true
+
+volumes:
+  db-data:

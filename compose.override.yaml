@@ -1,0 +1,9 @@
+# Added automatically by a plain `docker compose up`, for local use. Dokploy runs
+# `-f ./compose.yaml` and ignores this file (port 3000 is its own dashboard).
+services:
+  app:
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+  # No backups of a local database. To run one anyway: docker compose run --rm backup once
+  backup:
+    profiles: ["backup"]

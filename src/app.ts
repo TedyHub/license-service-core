@@ -173,7 +173,7 @@ function metaJson(l: LicenseRow, p: ProductRow) {
 }
 
 /** Accepts form-encoded bodies (what Lemon Squeezy clients send) and JSON. */
-async function readParams(c: Context): Promise<Record<string, string>> {
+export async function readParams(c: Context): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const contentType = c.req.header("content-type") ?? "";
   let raw: Record<string, unknown> = {};

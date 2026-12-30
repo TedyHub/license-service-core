@@ -181,9 +181,10 @@ export async function importFromLemonSqueezy(opts: ImportOptions): Promise<Impor
   return result;
 }
 
-if (import.meta.main) {
-  const apiKey = process.env.LS_API_KEY;
-  const databaseUrl = process.env.DATABASE_URL;
+/** The command line: `bun scripts/import-lemonsqueezy.ts [--dry-run] [--include-test]`. */
+export async function main(argv: string[] = process.argv, env: Record<string, string | undefined> = process.env): Promise<void> {
+  const apiKey = env.LS_API_KEY;
+  const databaseUrl = env.DATABASE_URL;
   if (!apiKey || !databaseUrl) {
     console.error("LS_API_KEY and DATABASE_URL are required");
     process.exit(1);
@@ -193,10 +194,12 @@ if (import.meta.main) {
     await importFromLemonSqueezy({
       sql,
       apiKey,
-      dryRun: process.argv.includes("--dry-run"),
-      includeTest: process.argv.includes("--include-test"),
+      dryRun: argv.includes("--dry-run"),
+      includeTest: argv.includes("--include-test"),
     });
   } finally {
     await sql.end();
   }
 }
+
+if (import.meta.main) await main();

@@ -193,6 +193,33 @@ lock out all customers together. After deploying, check that the log does not
 contain `[rate-limit] off`. Counters are in memory, so they start over on a
 restart and are not shared between instances.
 
+## Adding your own pages
+
+The service can be a dependency of your own Bun project, for example to serve a
+website from the same host:
+
+```sh
+bun add github:TedyHub/license-service-core#<commit>
+```
+
+```ts
+import { Hono } from "hono";
+import { createApp } from "license-service-core/src/app";
+import { depsFromEnv } from "license-service-core/src/config";
+
+const api = createApp(depsFromEnv());
+const site = new Hono();
+site.get("/", (c) => c.html("<h1>Hello</h1>"));
+site.all("*", (c) => api.fetch(c.req.raw, c.env)); // everything else is the license service
+
+export default { port: 3000, fetch: site.fetch };
+```
+
+Routes of your own are outside the service's rate limits and body size limit.
+`rateLimit`, `counter` and `clientOf` in `src/rate-limit.ts` and `readParams` in
+`src/app.ts` are exported for them. `schema.sql` and
+`scripts/import-lemonsqueezy.ts` are in the package too.
+
 ## Differences from Lemon Squeezy (deliberate)
 
 - A key only works on its own product's URL.

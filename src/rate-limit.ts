@@ -85,6 +85,15 @@ export function counter(rule: Rule): (client: string) => number | null {
   };
 }
 
+/**
+ * What a client is counted under (an IPv4 address, or the /64 of an IPv6 one),
+ * or null when no public address is known. For limits of your own, together
+ * with `counter`.
+ */
+export function clientOf(c: Context, options: RateLimitOptions = {}): string | null {
+  return clientAddress(c, options.clientIpHeader || "x-forwarded-for", options.peerAddress);
+}
+
 function clientAddress(c: Context, header: string, peerAddress: RateLimitOptions["peerAddress"]): string | null {
   const ip = normalize(c.req.header(header)?.split(",").at(-1)) ?? normalize(peerAddress?.(c));
   // A private address is a proxy (or Docker) that hides the real client. Counting

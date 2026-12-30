@@ -4,7 +4,9 @@
 import { beforeAll, beforeEach, afterAll, afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import postgres from "postgres";
 import Stripe from "stripe";
+import { Hono } from "hono";
 import { createApp, type Mail, type StripeLike } from "../src/app";
+import { clientOf } from "../src/rate-limit";
 import { importFromLemonSqueezy } from "../scripts/import-lemonsqueezy";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -720,6 +722,15 @@ describe("rate limits", () => {
     const s = service();
     expect(await refused(s, 125, (i) => ({ "x-forwarded-for": `2001:db8:1:2::${i.toString(16)}` }))).toBe(5);
     expect(await refused(s, 1, from("2001:db8:1:3::1"))).toBe(0);
+  });
+
+  test("clientOf gives what a client is counted under, for limits of your own", async () => {
+    const probe = new Hono().get("/", (c) => c.json({ client: clientOf(c) }));
+    const ask = async (ip: string) =>
+      ((await (await probe.request("/", { headers: { "x-forwarded-for": ip } })).json()) as { client: string | null }).client;
+    expect(await ask("203.0.113.1")).toBe("203.0.113.1");
+    expect(await ask("2001:db8:1:2::5")).toBe("2001:db8:1:2::/64");
+    expect(await ask("172.18.0.1")).toBeNull(); // a proxy hiding the client
   });
 
   test("Stripe webhooks and the health check are never limited", async () => {
